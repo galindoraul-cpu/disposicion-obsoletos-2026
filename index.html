@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Tablero de materiales obsoletos</title>
+<meta name="claude:search" content="Tablero en español que lee un archivo de Excel y muestra el avance de segregación de materiales con tarjetas, gráficos, filtros y burn down. Se parece a un reporte de Power BI.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light;--bg:#e4eef0;--card:#fff;--ink:#14272d;--mut:#5b6d73;--line:#dbe5e7;--blue:#2a78d6;--pend:#d5e3e6;--good:#006d3c;--bad:#c22f2e}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:16px}
+h1,h2{font-family:Georgia,serif;margin:0}h1{font-size:26px}h2{font-size:16px}
+.card{background:var(--card);border-radius:14px;padding:14px;min-width:0}
+button,select,input,summary.btn{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+button,summary.btn{cursor:pointer}button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px}
+#meta{color:var(--mut)}
+#drop{text-align:center;padding:44px 16px;border:2px dashed #9fb9bf}
+#drop.over{border-color:var(--blue);background:#eef5fd}
+#drop p{color:var(--mut);max-width:560px;margin:8px auto 16px}
+</style>
+<header>
+  <div><h1>Disposición de Materiales Obsoletos en Almacén</h1><div id="meta">Sin archivo cargado</div></div>
+  <div><button type="button" id="btnPub" hidden>Descargar datos.json para publicar</button> <button class="pri" id="btnFile" type="button">Cargar Excel</button><input type="file" id="file" accept=".xlsx,.xlsm,.xls" hidden></div>
+</header>
+<div id="drop" class="card">
+  <h2>Arrastra aquí tu Excel actualizado</h2>
+  <p>El archivo se procesa en tu navegador y no se envía a ningún servidor. Se lee la hoja “Listado”.</p>
+  <button class="pri" type="button" id="btnFile2">Elegir archivo</button>
+  <button type="button" id="btnDemo">Ver con datos de ejemplo</button>
+</div>
+<div id="err" class="card" style="color:var(--bad)" hidden></div>
+
+<div id="app" hidden>
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:flex-start}
+details.dd{position:relative}details.dd>summary{list-style:none}
+.pop{position:absolute;z-index:20;top:calc(100% + 4px);left:0;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px;width:250px;max-height:320px;overflow:auto;box-shadow:0 8px 24px #0002}
+.pop label{display:flex;gap:7px;padding:3px 0;align-items:center}
+.pop input[type=search],.pop input[type=date],.pop input[type=text]{width:100%;margin-bottom:6px}
+summary.on{border-color:var(--blue);background:#eaf2fc}
+#warn{background:#fff6dd;border:1px solid #eda100;margin-bottom:10px}
+</style>
+<div class="bar" id="filters"></div>
+<div class="bar">
+  <details class="dd" id="dates"><summary class="btn">Fechas del proyecto</summary><div class="pop">
+    <label>Inicio</label><input type="date" id="start" value="2026-12-11">
+    <label>Cierre</label><input type="date" id="end" value="2026-12-30">
+    <label>Fecha de corte (hoy)</label><input type="date" id="cut">
+    <label>Días no laborables (AAAA-MM-DD, separados por coma)</label><input type="text" id="hol" placeholder="2026-12-25">
+    <label><input type="checkbox" id="sat"> Sábado es laborable</label>
+    <label><input type="checkbox" id="sun"> Domingo es laborable</label>
+  </div></details>
+  <button type="button" id="allNums">Mostrar todos los números</button>
+  <details class="dd"><summary class="btn">Mostrar / ocultar</summary><div class="pop" id="vis"></div></details>
+</div>
+<div id="warn" class="card" hidden></div>
+<style>
+#hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:10px;margin-bottom:10px}
+#hero:empty{display:none}
+#hero .k{text-align:center;padding:24px 14px;border-top:6px solid var(--blue)}#hero .t{font-size:17px}
+#hero .v{font-size:clamp(34px,6vw,56px);overflow-wrap:anywhere}#hero .s{font-size:14px}
+#kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:10px}
+.k .t{color:var(--mut)}.k .v{font:600 30px/1.25 Georgia,serif}.k .s{color:var(--mut);font-size:12.5px}
+.meter{height:8px;background:var(--pend);border-radius:4px;margin:4px 0}.meter i{display:block;height:100%;background:var(--blue);border-radius:4px}
+</style>
+<div id="hero"></div>
+<div id="kpis"></div>
+<style>
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.wide{grid-column:1/-1}@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+.ch{display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:center;margin-bottom:8px}
+.ch select{font-size:12.5px;padding:3px 6px}
+.box{position:relative;height:300px}.nl{font-size:12.5px;color:var(--mut);margin-right:auto;margin-left:8px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}
+.scroll{overflow:auto;max-height:420px}
+</style>
+<div class="grid">
+  <section class="card" id="s_valor"><div class="ch"><h2>Valor de inventario</h2><label class="nl"><input type="checkbox" id="n_valor"> Mostrar números</label><select id="o_valor"><option value="doughnut">Dona</option><option value="bar">Columna apilada</option></select></div><div class="box"><canvas id="c_valor"></canvas></div></section>
+  <section class="card" id="s_pct"><div class="ch"><h2>Porcentaje de segregación (lotes)</h2><label class="nl"><input type="checkbox" id="n_pct"> Mostrar números</label><select id="o_pct"><option value="pie">Pastel</option><option value="doughnut">Dona</option><option value="bar">Barras</option></select></div><div class="box"><canvas id="c_pct"></canvas></div></section>
+  <section class="card wide" id="s_area"><div class="ch"><h2>Segregación por área</h2><label class="nl"><input type="checkbox" id="n_area"> Mostrar números</label><span>
+    <select id="o_am"><option value="n">Lotes</option><option value="v">Valor</option></select>
+    <select id="o_as"><option value="both">Segregado y pendiente</option><option value="seg">Solo segregado</option><option value="pen">Solo pendiente</option></select>
+    <select id="o_at"><option value="0">Todas las áreas</option><option value="5">Top 5</option><option value="10">Top 10</option></select></span></div>
+    <div class="box" id="areaBox"><canvas id="c_area"></canvas></div><div style="color:var(--mut);font-size:12px">Haz clic en una barra para filtrar todo el tablero por esa área.</div></section>
+  <section class="card wide" id="s_dia"><div class="ch"><h2>Segregados por día y área</h2><label class="nl"><input type="checkbox" id="n_dia"> Mostrar números</label><select id="o_dm"><option value="n">Lotes</option><option value="v">Valor</option></select></div><div class="box"><canvas id="c_dia"></canvas></div><div class="scroll"><table id="tdia"></table></div></section>
+  <section class="card wide" id="s_burn"><div class="ch"><h2>Burn down</h2><label class="nl"><input type="checkbox" id="n_burn"> Mostrar números</label><select id="o_bm"><option value="n">Lotes</option><option value="v">Valor</option></select></div><div class="box"><canvas id="c_burn"></canvas></div></section>
+  <section class="card wide" id="s_tabla"><div class="ch"><h2>Resumen por área</h2><button type="button" id="copy">Copiar tabla</button></div><div class="scroll"><table id="tbl"></table></div></section>
+</div>
+</div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const PAL=['#2a78d6','#eb6834','#1baf7a','#eda100','#e87ba4','#008300','#4a3aa7','#e34948','#104281','#8a4b14','#0b6e66','#86b6ef','#9c2f62','#9aa81c','#b59ae8','#5b6d73','#f4a582','#6fd3b0','#7a1f1f','#d4c13a','#222f8f','#b0bec3'],BLUE='#2a78d6',PEND='#c3d5da';
+const CARDS={avance:'Avance total',rest:'Lotes restantes',vseg:'Valor segregado',vrest:'Valor por segregar',ritmo:'Ritmo diario',nec:'Ritmo necesario',dias:'Días laborales restantes',proy:'Fin proyectado',parc:'Segregados parciales',nf:'No encontrados'};
+const HERO={tlotes:'Total de lotes a segregar',tvalor:'Valor total a segregar'};
+const SECS={valor:'Gráfico: valor de inventario',pct:'Gráfico: porcentaje',area:'Gráfico: por área',dia:'Gráfico: por día',burn:'Gráfico: burn down',tabla:'Tabla por área'};
+const SAVE=['start','end','hol','sat','sun','o_valor','o_pct','o_am','o_as','o_at','o_dm','o_bm','n_valor','n_pct','n_area','n_dia','n_burn'];
+let rows=[],cols=[],hasDate=false,fileName='',sel={},extra=[],hidden={},areaColor={},charts={};
+
+const norm=s=>String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num=v=>{if(typeof v==='number')return v;const n=parseFloat(String(v??'').replace(/[$,\s]/g,''));return isNaN(n)?0:n};
+const nf=n=>Math.round(n).toLocaleString('en-US');
+const money=n=>'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const short=n=>Math.abs(n)>=1e6?'$'+(n/1e6).toFixed(2)+'M':Math.abs(n)>=1e3?'$'+(n/1e3).toFixed(1)+'K':'$'+n.toFixed(0);
+const iso=d=>d.toISOString().slice(0,10);
+const day=s=>new Date(s+'T00:00:00Z');
+const add=(s,n)=>iso(new Date(+day(s)+n*864e5));
+const label=s=>day(s).toLocaleDateString('es-MX',{day:'numeric',month:'short',timeZone:'UTC'});
+
+function toDate(v){
+  if(typeof v==='number'&&v>30000&&v<80000)return iso(new Date(Math.round((v-25569)*864e5)));
+  const s=String(v??'').trim();let m;
+  if((m=s.match(/^(\d{4})-(\d\d?)-(\d\d?)/)))return `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
+  if((m=s.match(/^(\d\d?)[\/-](\d\d?)[\/-](\d{2,4})$/))){ // día/mes/año; si el "mes" pasa de 12, se invierte
+    let d=+m[1],mo=+m[2];if(mo>12)[d,mo]=[mo,d];const y=m[3].length===2?'20'+m[3]:m[3];
+    return `${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`;}
+  return null;
+}
+
+function parse(wb){
+  const names=[...wb.SheetNames].sort((a,b)=>(norm(b)==='listado')-(norm(a)==='listado'));
+  for(const name of names){
+    const g=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:true,defval:null});
+    if(!g.length)continue;
+    const head=g[0].map(h=>String(h??'').trim()),H=head.map(norm);
+    const col=(...a)=>{for(const x of a){const i=H.indexOf(x);if(i>=0)return i}return -1};
+    const iA=col('area'),iS=col('segregado'),iQ=col('cantidad segregada'),iOH=col('on-hand approve'),iV=col('ext value'),iCost=col('cost price'),
+      iItem=col('item number'),iLot=col('lot number'),iNF=col('not found'),iD=H.findIndex(h=>h.includes('fecha')&&h.includes('segreg'));
+    if(iA<0||(iS<0&&iQ<0))continue;
+    const out=[];
+    for(const r of g.slice(1)){
+      // Solo cuentan filas con artículo o lote: las fórmulas marcan "Segregado" en filas vacías.
+      if(!String(r[iItem]??'').trim()&&!String(r[iLot]??'').trim())continue;
+      let st=norm(r[iS]);
+      if(!st){const q=r[iQ],n=num(q);st=(norm(q)==='si'||(n>0&&n===num(r[iOH])))?'segregado':n>0?'s-parcial':'pendiente';}
+      const o={_st:st==='segregado'||st.includes('parcial')?'Segregado':'Pendiente',_p:st.includes('parcial'),
+        _v:iV>=0&&r[iV]!=null?num(r[iV]):num(r[iCost])*num(r[iOH]),
+        _nf:iNF>=0&&norm(r[iNF]).startsWith('no '),_d:iD>=0?toDate(r[iD]):null};
+      head.forEach((h,i)=>{if(h)o[h]=String(r[i]??'').trim()});
+      o._area=String(r[iA]??'').trim()||'Sin área';
+      o.Estado=o._st;out.push(o);
+    }
+    if(!out.length)throw new Error('La hoja “'+name+'” no tiene filas con número de artículo o lote.');
+    return {out,head:[...head.filter(Boolean),'Estado'],hasDate:iD>=0};
+  }
+  throw new Error('No encontré una hoja con las columnas “Area” y “segregado” (o “Cantidad Segregada”) en la primera fila.');
+}
+
+function use(p,name){
+  rows=p.out;cols=p.head;hasDate=p.hasDate;fileName=name;sel={};
+  const c={};rows.forEach(r=>c[r._area]=(c[r._area]||0)+1);
+  areaColor={};Object.keys(c).sort((a,b)=>c[b]-c[a]).forEach((a,i)=>areaColor[a]=PAL[i]||`hsl(${i*137%360} 55% 45%)`);
+  $('drop').hidden=true;$('err').hidden=true;$('btnPub').hidden=location.protocol!=='file:'||name.startsWith('DATOS DE');$('app').hidden=false;
+  $('meta').textContent=`${name} · ${nf(rows.length)} lotes · cargado ${new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'})}`;
+  $('btnFile').textContent='Actualizar Excel';
+  buildFilters();render();
+}
+async function load(f){
+  if(!f)return;
+  try{use(parse(XLSX.read(await f.arrayBuffer(),{type:'array'})),f.name);}
+  catch(e){$('err').textContent='No se pudo leer el archivo. '+e.message;$('err').hidden=false;}
+}
+
+const key=(r,c)=>norm(c)==='area'?r._area:(r[c]||'(vacío)');
+function buildFilters(){
+  const want=['area','excesos','estado','abc','resp','buyer','supplier'];
+  const base=want.map(w=>cols.find(c=>norm(c)===w)).filter(Boolean);
+  const list=[...new Set([...base,...extra.filter(c=>cols.includes(c))])];
+  const box=$('filters');box.innerHTML='';
+  list.forEach(c=>{
+    const vals=[...new Set(rows.map(r=>key(r,c)))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
+    const d=document.createElement('details');d.className='dd';d.dataset.c=c;
+    d.innerHTML=`<summary class="btn"></summary><div class="pop"><input type="search" placeholder="Buscar…"><button type="button">Quitar filtro</button>${vals.map(v=>`<label><input type="checkbox" value="${esc(v)}"${sel[c]?.has(v)?' checked':''}> ${esc(v)}</label>`).join('')}</div>`;
+    const title=()=>{const n=sel[c]?.size||0,s=d.querySelector('summary');s.textContent=(norm(c)==='area'?'Área':c)+(n?` (${n})`:'')+' ▾';s.className='btn'+(n?' on':'')};
+    title();
+    d.addEventListener('change',()=>{const v=[...d.querySelectorAll('input[type=checkbox]:checked')].map(x=>x.value);if(v.length)sel[c]=new Set(v);else delete sel[c];title();render()});
+    d.querySelector('input[type=search]').addEventListener('input',e=>d.querySelectorAll('label').forEach(l=>l.hidden=!norm(l.textContent).includes(norm(e.target.value))));
+    d.querySelector('button').onclick=()=>{delete sel[c];d.querySelectorAll('input[type=checkbox]').forEach(x=>x.checked=false);title();render()};
+    box.appendChild(d);
+  });
+  const s=document.createElement('select');
+  s.innerHTML='<option value="">+ Agregar filtro</option>'+cols.filter(c=>!list.includes(c)).map(c=>`<option>${esc(c)}</option>`).join('');
+  s.onchange=()=>{extra.push(s.value);persist();buildFilters()};box.appendChild(s);
+  const b=document.createElement('button');b.type='button';b.textContent='Limpiar filtros';b.onclick=()=>{sel={};buildFilters();render()};box.appendChild(b);
+}
+
+function working(s){
+  const w=day(s).getUTCDay();
+  if((w===6&&!$('sat').checked)||(w===0&&!$('sun').checked))return false;
+  return !$('hol').value.split(/[,;\s]+/).includes(s);
+}
+function span(a,b){const o=[];for(let d=a,i=0;d<=b&&i<800;d=add(d,1),i++)if(working(d))o.push(d);return o}
+
+const NUMS={};
+function txt(g,t,x,y,align='center'){
+  const w=g.measureText(t).width,x0=align==='left'?x:x-w/2;
+  g.fillStyle='rgba(255,255,255,.88)';g.fillRect(x0-2,y-7,w+4,14);
+  g.fillStyle='#14272d';g.textAlign='left';g.textBaseline='middle';g.fillText(t,x0,y+.5);
+}
+const numbers={id:'numbers',afterDatasetsDraw(c){
+  const o=NUMS[c.canvas.id];if(!o)return;
+  const g=c.ctx,type=c.config.type,D=c.data.datasets,vis=D.map((d,i)=>i).filter(i=>c.isDatasetVisible(i));
+  g.save();g.font='600 11px system-ui,sans-serif';
+  if(type==='pie'||type==='doughnut'){
+    const tot=D[0].data.reduce((a,b)=>a+b,0);
+    c.getDatasetMeta(0).data.forEach((e,i)=>{const v=D[0].data[i];if(!v||!c.getDataVisibility(i))return;const p=e.tooltipPosition();txt(g,o.f(v),p.x,p.y-7);txt(g,(v/tot*100).toFixed(1)+'%',p.x,p.y+8)});
+  }else if(o.kind==='area'){
+    c.data.labels.forEach((_,i)=>{if(!vis.length)return;
+      const end=Math.max(...vis.map(d=>c.getDatasetMeta(d).data[i].x));
+      txt(g,vis.map(d=>o.f(D[d].data[i])).join(' / '),end+5,c.getDatasetMeta(vis[0]).data[i].y,'left')});
+  }else if(type==='bar'){
+    c.data.labels.forEach((_,i)=>{let sum=0,top=Infinity,x=0;
+      vis.forEach(d=>{const v=D[d].data[i];if(!v)return;const e=c.getDatasetMeta(d).data[i];sum+=v;top=Math.min(top,e.y);x=e.x;
+        const h=Math.abs(e.base-e.y),t=o.f(v);if(o.kind==='one')txt(g,t,e.x,e.y-9);else if(h>=14&&e.width>=g.measureText(t).width+2)txt(g,t,e.x,(e.y+e.base)/2)});
+      if(o.kind==='dia'&&sum)txt(g,o.f(sum),x,top-9)});
+  }else{
+    vis.forEach(d=>{const pts=c.getDatasetMeta(d).data,gap=pts.length>1?pts[1].x-pts[0].x:99,every=Math.max(1,Math.ceil(46/gap));
+      pts.forEach((e,i)=>{const v=D[d].data[i];if(v==null||(i%every&&i!==pts.length-1))return;txt(g,o.f(v),e.x,e.y+(d===0?13:-12))})});
+  }
+  g.restore();
+}};
+function chart(id,cfg,f,kind){
+  charts[id]?.destroy();
+  cfg.options={responsive:true,maintainAspectRatio:false,animation:false,...cfg.options};
+  const on=$('n_'+id.slice(2)).checked;
+  NUMS[id]=on?{f,kind}:null;cfg.plugins=[numbers];
+  if(on)cfg.options.layout={padding:{top:16,left:8,right:kind==='area'?150:28}};
+  charts[id]=new Chart($(id),cfg);
+}
+const legend={position:'top',labels:{usePointStyle:true,boxWidth:8}};
+const tip=fmt=>({callbacks:{label:c=>{const v=c.chart.config.type==='bar'?c.parsed[c.chart.options.indexAxis==='y'?'x':'y']:c.chart.config.type==='line'?c.parsed.y:c.parsed;return `${c.dataset.label||c.label}: ${fmt(v)}`}}});
+
+function render(){
+  if(!rows.length)return;
+  const data=rows.filter(r=>Object.entries(sel).every(([c,s])=>s.has(key(r,c))));
+  const start=$('start').value,end=$('end').value,cut=$('cut').value;
+  if(!start||!end||!cut||end<start){$('warn').textContent='Revisa las fechas del proyecto: el cierre debe ser posterior al inicio.';$('warn').hidden=false;return}
+  const seg=data.filter(r=>r._st==='Segregado'),sum=a=>a.reduce((s,r)=>s+r._v,0);
+  const total=data.length,done=seg.length,pend=total-done,vt=sum(data),vs=sum(seg),vp=vt-vs,pct=total?done/total*100:0;
+  const dated=seg.filter(r=>r._d&&r._d<=cut),undated=seg.filter(r=>!r._d),future=seg.length-dated.length-undated.length;
+  const last=dated.reduce((m,r)=>r._d>m?r._d:m,'');
+  const all=span(start,end);
+  const elapsed=span(start,last&&last<cut?last:cut).length;
+  const inRange=dated.filter(r=>r._d>=start).length;
+  const pace=elapsed?(dated.length?inRange:done)/elapsed:0;
+  const left=span(last>=cut?add(cut,1):(cut<start?start:cut),end).length;
+  const goal=all.length?Math.ceil(total/all.length):0,need=left?Math.ceil(pend/left):pend;
+  let proj='Sin datos';
+  if(!pend&&total)proj='Terminado';
+  else if(pace>0){let d=last>=cut?cut:add(cut,-1),n=Math.ceil(pend/pace),i=0;while(n>0&&i<3000){d=add(d,1);i++;if(working(d))n--}proj=n?'Más de 8 años':d}
+
+  const K={
+    avance:[pct.toFixed(1)+' %',`<div class="meter"><i style="width:${pct}%"></i></div>${nf(done)} de ${nf(total)} lotes segregados`],
+    rest:[nf(pend),`de ${nf(total)} a segregar`],
+    vseg:[short(vs),`${money(vs)} de ${money(vt)}`],
+    vrest:[short(vp),money(vp)],
+    ritmo:[`${nf(pace)} <span style="color:var(--${pace>=goal?'good':'bad'});font-size:18px">${pace>=goal?'▲':'▼'}</span>`,`lotes por día laboral · meta ${nf(goal)}${dated.length?'':' · estimado sin fechas'}`],
+    nec:[nf(need),'lotes por día para cerrar a tiempo'],
+    dias:[left,`cierre: ${label(end)}`],
+    proy:[proj.length===10&&proj[4]==='-'?label(proj):proj,proj.length===10&&proj[4]==='-'?(proj>end?'⚠ después de la fecha de cierre':'✓ dentro de la fecha de cierre'):'según el ritmo actual'],
+    parc:[nf(data.filter(r=>r._p).length),'ya incluidos en los segregados'],
+    nf:[nf(data.filter(r=>r._nf).length),'lotes marcados “NO encontrado”']};
+  const H={tlotes:[nf(total),'lotes que abarca el ejercicio'],tvalor:[money(vt),'valor de inventario de esos lotes']};
+  $('hero').innerHTML=Object.keys(HERO).filter(k=>!hidden[k]).map(k=>`<div class="card k"><div class="t">${HERO[k]}</div><div class="v">${H[k][0]}</div><div class="s">${H[k][1]}</div></div>`).join('');
+  $('kpis').innerHTML=Object.keys(CARDS).filter(k=>!hidden[k]).map(k=>`<div class="card k"><div class="t">${CARDS[k]}</div><div class="v">${K[k][0]}</div><div class="s">${K[k][1]}</div></div>`).join('');
+  Object.keys(SECS).forEach(k=>$('s_'+k).hidden=!!hidden[k]);
+
+  const w=[];
+  if(!hasDate)w.push('Tu Excel no tiene la columna <b>Fecha segregado</b>. Agrégala en la hoja Listado y llénala al segregar cada lote para ver el avance por día y el burn down real.');
+  else if(undated.length)w.push(`${nf(undated.length)} lotes segregados no tienen fecha válida: no aparecen en “por día” y en el burn down se descuentan desde el inicio.`);
+  if(future>0)w.push(`${nf(future)} lotes tienen fecha posterior a la fecha de corte.`);
+  $('warn').innerHTML=w.join('<br>');$('warn').hidden=!w.length;
+
+  // Valor
+  if(!hidden.valor){
+    const t=$('o_valor').value;
+    chart('c_valor',t==='bar'?{type:'bar',data:{labels:['Valor total '+short(vt)],datasets:[{label:'Segregado',data:[vs],backgroundColor:BLUE,maxBarThickness:120},{label:'Pendiente',data:[vp],backgroundColor:PEND,maxBarThickness:120}]},options:{scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,ticks:{callback:short}}},plugins:{legend,tooltip:tip(money)}}}
+      :{type:'doughnut',data:{labels:['Segregado '+short(vs),'Pendiente '+short(vp)],datasets:[{data:[vs,vp],backgroundColor:[BLUE,PEND]}]},options:{plugins:{legend,tooltip:tip(money)}}},short);
+  }
+  if(!hidden.pct){
+    const t=$('o_pct').value,labels=[`Segregado ${pct.toFixed(1)}%`,`Pendiente ${(total?100-pct:0).toFixed(1)}%`];
+    chart('c_pct',{type:t,data:{labels,datasets:[{data:[done,pend],backgroundColor:[BLUE,PEND]}]},options:{plugins:{legend:t==='bar'?{display:false}:legend,tooltip:tip(v=>nf(v)+' lotes')}}},nf,'one');
+  }
+  // Área
+  const A={};data.forEach(r=>{const a=A[r._area]||(A[r._area]={n:0,sn:0,v:0,sv:0});a.n++;a.v+=r._v;if(r._st==='Segregado'){a.sn++;a.sv+=r._v}});
+  const am=$('o_am').value,show=$('o_as').value,fmt=am==='n'?nf:money;
+  let names=Object.keys(A);
+  const size=a=>{const x=A[a],t=am==='n'?x.n:x.v,s=am==='n'?x.sn:x.sv;return show==='seg'?s:show==='pen'?t-s:t};
+  names.sort((a,b)=>size(b)-size(a));if(+$('o_at').value)names=names.slice(0,+$('o_at').value);
+  if(!hidden.area){
+    const ds=[];
+    if(show!=='pen')ds.push({label:'Segregado',data:names.map(a=>am==='n'?A[a].sn:A[a].sv),backgroundColor:BLUE,maxBarThickness:18});
+    if(show!=='seg')ds.push({label:'Pendiente',data:names.map(a=>am==='n'?A[a].n-A[a].sn:A[a].v-A[a].sv),backgroundColor:PEND,maxBarThickness:18});
+    $('areaBox').style.height=Math.max(220,names.length*26+70)+'px';
+    chart('c_area',{type:'bar',data:{labels:names,datasets:ds},options:{indexAxis:'y',scales:{x:{stacked:true,ticks:{callback:v=>am==='n'?nf(v):short(v)}},y:{stacked:true,grid:{display:false},ticks:{autoSkip:false}}},plugins:{legend,tooltip:tip(fmt)},
+      onClick:(e,els)=>{if(!els.length)return;const c=cols.find(c=>norm(c)==='area'),a=names[els[0].index];if(sel[c]?.size===1&&sel[c].has(a))delete sel[c];else sel[c]=new Set([a]);setTimeout(()=>{buildFilters();render()})}}},am==='n'?nf:short,'area');
+  }
+  // Ejes de tiempo: días laborales más los días con registros
+  const days=[...new Set([...all,...dated.filter(r=>r._d>=start&&r._d<=end).map(r=>r._d)])].sort();
+  if(!hidden.dia){
+    const m=$('o_dm').value,f=m==='n'?nf:money,val=r=>m==='n'?1:r._v,by={};
+    dated.forEach(r=>{const g=r._area;(by[g]||(by[g]={}))[r._d]=(by[g]?.[r._d]||0)+val(r)});
+    chart('c_dia',{type:'bar',data:{labels:days.map(label),datasets:Object.keys(by).map(g=>({label:g,data:days.map(d=>by[g][d]||0),backgroundColor:areaColor[g],borderColor:'#fff',borderWidth:{top:2},maxBarThickness:36}))},
+      options:{interaction:{mode:'index',intersect:false},scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,beginAtZero:true,ticks:{callback:v=>m==='n'?nf(v):short(v)}}},plugins:{legend,tooltip:{...tip(f),filter:c=>c.parsed.y>0,callbacks:{...tip(f).callbacks,footer:i=>'Total: '+f(i.reduce((s,c)=>s+c.parsed.y,0))}}}}},m==='n'?nf:short,'dia');
+    const dd=days.filter(d=>Object.values(by).some(x=>x[d]));
+    $('tdia').innerHTML=$('n_dia').checked&&dd.length?'<thead><tr><th>Área</th>'+dd.map(d=>`<th>${label(d)}</th>`).join('')+'<th>Total</th></tr></thead><tbody>'+Object.keys(by).map(g=>`<tr><td>${esc(g)}</td>`+dd.map(d=>`<td>${f(by[g][d]||0)}</td>`).join('')+`<td>${f(dd.reduce((s,d)=>s+(by[g][d]||0),0))}</td></tr>`).join('')+'</tbody>':'';
+  }
+  if(!hidden.burn){
+    const m=$('o_bm').value,f=m==='n'?nf:money,val=r=>m==='n'?1:r._v,tot=m==='n'?total:vt;
+    let step=0;const plan=days.map(d=>{if(working(d))step++;return all.length?tot*(1-step/all.length):tot});
+    const un=undated.reduce((s,r)=>s+val(r),0);
+    // El punto "Inicio" es el total antes de segregar nada dentro del proyecto.
+    const before=dated.filter(r=>r._d<start).reduce((s,r)=>s+val(r),0);
+    let real;
+    if(dated.length){let acc=un+before;real=days.map(d=>{acc+=dated.filter(r=>r._d===d).reduce((s,r)=>s+val(r),0);return d<=cut?tot-acc:null});real=[tot-un-before,...real]}
+    else{const now=days.filter(d=>d<=cut).pop();real=[tot,...days.map(d=>d===now?tot-un:null)]}
+    chart('c_burn',{type:'line',data:{labels:['Inicio',...days.map(label)],datasets:[
+      {label:'Plan',data:[tot,...plan],borderColor:'#8b9a9f',backgroundColor:'#8b9a9f',borderDash:[6,4],borderWidth:2,pointRadius:2},
+      {label:'Pendiente real',data:real,borderColor:BLUE,backgroundColor:BLUE,borderWidth:2,pointRadius:4}]},
+      options:{interaction:{mode:'index',intersect:false},scales:{y:{beginAtZero:true,ticks:{callback:v=>m==='n'?nf(v):short(v)}},x:{grid:{display:false}}},plugins:{legend,tooltip:tip(f)}}},m==='n'?nf:short);
+  }
+  const tn=Object.keys(A).sort((a,b)=>A[b].n-A[a].n);
+  const tr=(n,x)=>`<tr><td>${esc(n)}</td><td>${nf(x.n)}</td><td>${nf(x.sn)}</td><td>${nf(x.n-x.sn)}</td><td>${x.n?(x.sn/x.n*100).toFixed(1):'0.0'}%</td><td>${money(x.sv)}</td><td>${money(x.v-x.sv)}</td><td>${money(x.v)}</td></tr>`;
+  $('tbl').innerHTML='<thead><tr><th>Área</th><th>Lotes</th><th>Segregados</th><th>Pendientes</th><th>Avance</th><th>Valor segregado</th><th>Valor pendiente</th><th>Valor total</th></tr></thead><tbody>'+tn.map(a=>tr(a,A[a])).join('')+tr('TOTAL',{n:total,sn:done,v:vt,sv:vs})+'</tbody>';
+}
+
+function persist(){
+  if(VIEW)return;
+  try{const o={extra,hidden};SAVE.forEach(i=>o[i]=$(i).type==='checkbox'?$(i).checked:$(i).value);localStorage.setItem('tablero-obs',JSON.stringify(o))}catch(e){}
+}
+// VIEW = página publicada en la web: solo lectura.
+const VIEW=/^https?:$/.test(location.protocol)&&!/claude/.test(location.hostname);
+try{const o=!VIEW&&JSON.parse(localStorage.getItem('tablero-obs'));if(o){extra=o.extra||[];hidden=o.hidden||{};SAVE.forEach(i=>{if(o[i]!=null){if($(i).type==='checkbox')$(i).checked=o[i];else $(i).value=o[i]}})}}catch(e){}
+{const n=new Date();$('cut').value=`${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`}
+SAVE.concat('cut').forEach(i=>$(i).addEventListener('change',()=>{persist();render()}));
+$('vis').innerHTML=Object.entries({...HERO,...CARDS,...SECS}).map(([k,v])=>`<label><input type="checkbox" data-k="${k}"${hidden[k]?'':' checked'}> ${v}</label>`).join('');
+$('vis').addEventListener('change',e=>{hidden[e.target.dataset.k]=!e.target.checked;persist();render()});
+document.addEventListener('click',e=>document.querySelectorAll('details.dd[open]').forEach(d=>{if(!d.contains(e.target)&&e.target.isConnected)d.open=false}));
+$('btnFile').onclick=$('btnFile2').onclick=()=>$('file').click();
+$('file').onchange=e=>{load(e.target.files[0]);e.target.value=''};
+addEventListener('dragover',e=>{e.preventDefault();$('drop').classList.add('over')});
+addEventListener('dragleave',()=>$('drop').classList.remove('over'));
+addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('over');if(!VIEW)load(e.dataTransfer.files[0])});
+$('copy').onclick=async()=>{const t=[...$('tbl').rows].map(r=>[...r.cells].map(c=>c.textContent).join('\t')).join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copiada ✓'}catch(e){$('copy').textContent='No se pudo copiar'}setTimeout(()=>$('copy').textContent='Copiar tabla',2000)};
+function setOpts(o){SAVE.concat('cut').forEach(i=>{if(o[i]!=null){if($(i).type==='checkbox')$(i).checked=o[i];else $(i).value=o[i]}})}
+$('allNums').onclick=()=>{const ids=SAVE.filter(i=>i.startsWith('n_')),on=!ids.every(i=>$(i).checked);ids.forEach(i=>$(i).checked=on);persist();render()};
+// datos.json solo lleva lo que los gráficos necesitan: sin artículo, lote, proveedor ni comprador.
+$('btnPub').onclick=()=>{
+  const find=n=>cols.find(c=>norm(c)===n),ex=find('excesos'),abc=find('abc'),settings={};
+  SAVE.concat('cut').forEach(i=>settings[i]=$(i).type==='checkbox'?$(i).checked:$(i).value);
+  const out={updated:new Date().toISOString(),settings,hidden,rows:rows.map(r=>[r._area,r[ex]||'',r[abc]||'',r._st==='Segregado'?1:0,r._p?1:0,r._nf?1:0,Math.round(r._v*1e4)/1e4,r._d])};
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:'application/json'}));a.download='datos.json';a.click();
+};
+async function publicView(){
+  $('btnFile').hidden=$('drop').hidden=$('dates').hidden=true;$('meta').textContent='Cargando datos…';
+  try{
+    const res=await fetch('datos.json?t='+Date.now(),{cache:'no-store'});if(!res.ok)throw 0;
+    const j=await res.json();setOpts(j.settings);hidden=j.hidden||{};
+    document.querySelectorAll('#vis input').forEach(x=>x.checked=!hidden[x.dataset.k]);
+    const out=j.rows.map(([a,ex,abc,s,p,n,v,d])=>({Area:a,_area:a,Excesos:ex,ABC:abc,Estado:s?'Segregado':'Pendiente',_st:s?'Segregado':'Pendiente',_p:!!p,_nf:!!n,_v:v,_d:d}));
+    use({out,head:['Area','Excesos','ABC','Estado'],hasDate:out.some(r=>r._d)},'');
+    $('meta').textContent=`${nf(out.length)} lotes · datos actualizados el ${new Date(j.updated).toLocaleString('es-MX',{dateStyle:'medium',timeStyle:'short'})}`;
+  }catch(e){$('meta').textContent='Todavía no hay datos publicados.'}
+}
+if(VIEW)publicView();
+$('btnDemo').onclick=()=>{
+  const head=['Item number','Lot number','Area','Excesos','ABC','Estado'],out=[];
+  const areas=[['Planta 2 Obsoleto',40],['Almacen MOB',36],['Almacen Boeing',30],['Almacen Freezer',8],['Almacen A220',9],['Almacen Quimico',5],['Almacen Bulk',3]];
+  const ds=['2026-12-11','2026-12-14','2026-12-15','2026-12-16'];
+  areas.forEach(([a,n],j)=>{for(let i=0;i<n*10;i++){const s=(i*7+j*3)%10<(j>1?3:1),st=s?'Segregado':'Pendiente';
+    out.push({'Item number':'DEMO'+j+i,'Lot number':j+'-'+i,Area:a,_area:a,Excesos:'Material a Disponer',ABC:'ABCD'[i%4],Estado:st,_st:st,_v:((i*37+j*101)%900)+20,_d:s?ds[(i+j)%4]:null,_nf:false})}});
+  use({out,head,hasDate:true},'DATOS DE EJEMPLO (inventados)');
+};
+</script>
+</body>
+</html>
